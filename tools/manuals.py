@@ -23,6 +23,7 @@ class ManualPage(HTMLParser):
     def __init__(self, source):
         super().__init__()
         self.links = []
+        self.breadcrumbs = []
         self.heading = []
         self.body = []
         self.div_depth = 0
@@ -30,6 +31,7 @@ class ManualPage(HTMLParser):
         self.heading_open = False
         self.ignore_text = False
         self.href = None
+        self.is_breadcrumb = False
         self.link_text = []
         self.feed(source)
         self.close()
@@ -40,19 +42,23 @@ class ManualPage(HTMLParser):
             self.div_depth += 1
             if "main" in (attributes.get("class") or "").split():
                 self.main_depth = self.div_depth
+        if tag == "a":
+            self.is_breadcrumb = "breadcrumb-part" in (attributes.get("class") or "").split()
+            if self.main_depth or self.is_breadcrumb:
+                self.href = attributes.get("href")
+                self.link_text = []
         if not self.main_depth:
             return
         if tag in ("script", "style"):
             self.ignore_text = True
         elif tag == "h1":
             self.heading_open = True
-        elif tag == "a":
-            self.href = attributes.get("href")
-            self.link_text = []
 
     def handle_endtag(self, tag):
         if tag == "a" and self.href is not None:
-            self.links.append((self.href, " ".join(self.link_text)))
+            links = self.breadcrumbs if self.is_breadcrumb else self.links
+            separator = "" if self.is_breadcrumb else " "
+            links.append((self.href, separator.join(self.link_text)))
             self.href = None
         elif tag == "h1":
             self.heading_open = False
@@ -64,14 +70,17 @@ class ManualPage(HTMLParser):
             self.div_depth -= 1
 
     def handle_data(self, data):
-        if not self.main_depth or self.ignore_text:
+        if self.ignore_text or (not self.main_depth and self.href is None):
             return
+        if self.href is not None and self.is_breadcrumb:
+            self.link_text.append(data)
         text = " ".join(data.split())
         if text:
-            self.body.append(text)
+            if self.main_depth:
+                self.body.append(text)
             if self.heading_open:
                 self.heading.append(text)
-            if self.href is not None:
+            if self.href is not None and not self.is_breadcrumb:
                 self.link_text.append(text)
 
 
@@ -97,6 +106,13 @@ def toc_sections(filename):
 
 def archive_sections(filename):
     with ZipFile(filename) as archive:
+        names = set(archive.namelist())
+        root = next((name[:-len("index.html")] for name in sorted(names)
+                     if name.rsplit("/", 1)[-1] == "index.html"
+                     and name[:-len("index.html")] + "pages/1.html" in names), None)
+        if root is not None:
+            yield from numbered_archive_sections(archive, root)
+            return
         for member in archive.infolist():
             path = PurePosixPath(member.filename)
             if path.suffix.lower() not in (".html", ".htm"):
@@ -117,6 +133,26 @@ def archive_sections(filename):
             page = ManualPage(archive.read(member).decode("utf-8-sig", errors="replace"))
             if page.heading and page.body:
                 yield encoded_path(leaf), " ".join(page.heading), " ".join(page.body)
+
+
+def numbered_archive_sections(archive, root):
+    home = ManualPage(archive.read(root + "index.html").decode("utf-8-sig", errors="replace"))
+    toc = next((href for href, title in home.links
+                if title == "Repair and Diagnosis, all links on one page"
+                and re.fullmatch(r"pages/\d+\.html", href)), None)
+    if toc is None:
+        raise ValueError("The offline archive lacks a Repair and Diagnosis table of contents")
+    outline = ManualPage(archive.read(root + toc).decode("utf-8-sig", errors="replace"))
+    for href, _ in outline.links:
+        if not re.fullmatch(r"\.\./pages/\d+\.html", href):
+            continue
+        page = ManualPage(archive.read(root + href[3:]).decode("utf-8-sig", errors="replace"))
+        breadcrumbs = [title for _, title in page.breadcrumbs]
+        if MANUAL not in breadcrumbs:
+            continue
+        leaf = breadcrumbs[breadcrumbs.index(MANUAL) + 1:]
+        if len(leaf) > 1 and page.heading and page.body:
+            yield encoded_path(leaf), " ".join(page.heading), " ".join(page.body)
 
 
 def build(database, tocs, archives):
@@ -199,7 +235,7 @@ def main():
             output = build(args.db, args.toc, args.archive)
         else:
             output = search(args.db, args.query, args.trim, args.limit)
-    except (ValueError, OSError, sqlite3.Error, BadZipFile) as error:
+    except (ValueError, OSError, sqlite3.Error, BadZipFile, KeyError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(output, ensure_ascii=False, indent=2))
 
