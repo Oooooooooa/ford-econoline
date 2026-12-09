@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Index a saved LEMON table of contents or offline ZIP without network requests."""
+"""Index Ford manuals and a service bulletin catalog without network requests."""
 
 import argparse
 from contextlib import closing
+import csv
 from html.parser import HTMLParser
 import json
 from pathlib import Path, PurePosixPath
@@ -17,6 +18,13 @@ DATABASE = Path(__file__).resolve().parents[1] / ".local" / "manuals.sqlite"
 TRIMS = ("XL", "XLT")
 MANUAL = "Repair and Diagnosis (Single Page)"
 REPAIR_FOLDERS = {MANUAL, "Repair and Diagnosis"}
+OWNER = "owner"
+OWNER_TITLE = "2014 E-Series Owner's Manual"
+OWNER_URL = ("https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/"
+             "2014-ESeries-Owner-Manual-version-2_EN-US_10_2013.pdf")
+BULLETINS = "bulletins"
+BULLETIN_CATALOG = Path(__file__).resolve().parents[1] / "data" / "ford-e350-2014-bulletins.csv"
+NHTSA_VEHICLE = "https://www.nhtsa.gov/vehicle/2014/FORD/E-350"
 
 
 class ManualPage(HTMLParser):
@@ -89,6 +97,8 @@ def encoded_path(parts):
 
 
 def manual_url(trim, path):
+    if trim == OWNER:
+        return OWNER_URL + path
     vehicle = f"E-350 Super Duty {trim}, Van Passenger, 5.4L Eng VIN L"
     return "https://lemon-manuals.la/Ford/2014/" + encoded_path((vehicle, MANUAL)) + path
 
@@ -155,7 +165,55 @@ def numbered_archive_sections(archive, root):
             yield encoded_path(leaf), " ".join(page.heading), " ".join(page.body)
 
 
-def build(database, tocs, archives):
+def owner_sections(filename):
+    try:
+        import pypdfium2 as pdfium
+    except ModuleNotFoundError as error:
+        raise ValueError("Importing the owner's manual requires pypdfium2") from error
+
+    try:
+        with pdfium.PdfDocument(filename) as doc:
+            chapters = {}
+            for bookmark in doc.get_toc():
+                if bookmark.level == 0:
+                    destination = bookmark.get_dest()
+                    if destination is not None:
+                        chapters[destination.get_index()] = bookmark.get_title()
+
+            chapter = OWNER_TITLE
+            for index in range(len(doc)):
+                with closing(doc[index]) as page, closing(page.get_textpage()) as text:
+                    body = " ".join(text.get_text_bounded().split())
+                if index == 0 and not re.search(r"2014 E[-‑–]SERIES Owner", body, re.I):
+                    raise ValueError(f"Expected the 2014 E-Series owner's manual: {filename}")
+                chapter = chapters.get(index, chapter)
+                yield chapter, OWNER_TITLE, body, OWNER, f"#page={index + 1}"
+    except pdfium.PdfiumError as error:
+        raise ValueError(f"Could not read the owner's manual {filename}: {error}") from error
+
+
+def bulletin_sections(filename):
+    seen = set()
+    with filename.open(encoding="utf-8-sig", newline="") as file:
+        for row in csv.DictReader(file):
+            number = row["nhtsa_id"]
+            title = row["document_id"]
+            identifier = number or title
+            if not title or (number and not re.fullmatch(r"[0-9]+", number)):
+                raise ValueError(f"Invalid bulletin identifier {identifier!r} in {filename}")
+            if identifier in seen or not (number or row["pdf"]):
+                raise ValueError(f"Duplicate or unsourced bulletin {identifier!r} in {filename}")
+            seen.add(identifier)
+            category = f'{row["issuer"]} · {row["component"]} · {row["models"]} · {row["date"]}'
+            if number:
+                category += f" · NHTSA {number}"
+            body = " ".join(filter(None, (row["summary"], row["note"])))
+            yield title, category, body, BULLETINS, f'{number}|{row["pdf"] or NHTSA_VEHICLE}'
+    if not seen:
+        raise ValueError(f"No bulletin entries found in {filename}")
+
+
+def build(database, tocs, archives, owner=None, bulletins=None):
     records = {}
     for sources, sections in ((tocs, toc_sections), (archives, archive_sections)):
         for trim, filename in sources:
@@ -167,8 +225,10 @@ def build(database, tocs, archives):
                 count += 1
             if not count:
                 raise ValueError(f"No workshop-manual sections found in {filename}")
-    if not records:
-        raise ValueError("Pass at least one --toc or --archive input")
+    owner_pages = list(owner_sections(owner)) if owner is not None else []
+    bulletin_records = list(bulletin_sections(bulletins)) if bulletins is not None else []
+    if not records and not owner_pages and not bulletin_records:
+        raise ValueError("Pass at least one --toc, --archive, --owner, or --bulletins input")
 
     database.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=database.parent, suffix=".sqlite", delete=False) as handle:
@@ -181,6 +241,8 @@ def build(database, tocs, archives):
                 (title, unquote(path.rsplit("/", 2)[0]).replace("/", " > "), body, trim, path)
                 for (trim, path), (title, body) in records.items()
             ))
+            db.executemany("INSERT INTO sections VALUES (?, ?, ?, ?, ?)", owner_pages)
+            db.executemany("INSERT INTO sections VALUES (?, ?, ?, ?, ?)", bulletin_records)
         temporary.replace(database)
     finally:
         temporary.unlink(missing_ok=True)
@@ -188,6 +250,8 @@ def build(database, tocs, archives):
         "sections": len({path for _, path in records}),
         "full_text_sections": len({path for (_, path), (_, body) in records.items() if body}),
         "variants": {trim: sum(key[0] == trim for key in records) for trim in TRIMS},
+        "owner_pages": len(owner_pages),
+        "bulletins": len(bulletin_records),
     }
 
 
@@ -200,17 +264,26 @@ def search(database, query, trim, limit):
     expression = " AND ".join(f'"{term}"' for term in terms)
     with closing(sqlite3.connect(database)) as db:
         rows = db.execute("""SELECT title, category, trim, path,
-                                    snippet(sections, 2, '', '', ' … ', 20), length(body)
+                                    CASE WHEN trim = ? THEN body
+                                         ELSE snippet(sections, 2, '', '', ' … ', 20) END, length(body)
                                FROM sections WHERE sections MATCH ? AND (? IS NULL OR trim = ?)
                                ORDER BY bm25(sections, 8.0, 3.0, 1.0), length(path), path, trim""",
-                          (expression, trim, trim))
+                          (BULLETINS, expression, trim, trim))
         results = {}
         for title, category, variant, path, excerpt, body_length in rows:
             if path not in results and len(results) >= limit:
                 continue
             result = results.setdefault(path, {"title": title, "category": category,
                                                "sources": {}, "full_text": {}})
-            result["sources"][variant] = manual_url(variant, path)
+            if variant == BULLETINS:
+                number, url = path.split("|", 1)
+                result["sources"][variant] = url
+                if number:
+                    result["nhtsa_id"] = number
+            else:
+                result["sources"][variant] = manual_url(variant, path)
+                if variant == OWNER:
+                    result["pdf_page"] = int(path.removeprefix("#page="))
             if body_length:
                 result["full_text"][variant] = excerpt
     return list(results.values())
@@ -220,19 +293,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DATABASE)
     commands = parser.add_subparsers(dest="command", required=True)
-    build_parser = commands.add_parser("build", help="Import local manual files")
+    build_parser = commands.add_parser("build", help="Import manuals and bulletin catalog")
     build_parser.add_argument("--toc", nargs=2, action="append", default=[], metavar=("TRIM", "HTML"))
     build_parser.add_argument("--archive", nargs=2, action="append", default=[], metavar=("TRIM", "ZIP"))
+    build_parser.add_argument("--owner", type=Path, metavar="PDF", help="Import the 2014 Ford owner's manual")
+    build_parser.add_argument("--bulletins", nargs="?", const=BULLETIN_CATALOG, type=Path, metavar="CSV",
+                              help="Import the project bulletin catalog or a supplied CSV")
     search_parser = commands.add_parser("search", help="Find sections and original source URLs")
     search_parser.add_argument("query")
-    search_parser.add_argument("--trim", choices=TRIMS)
+    search_source = search_parser.add_mutually_exclusive_group()
+    search_source.add_argument("--trim", choices=TRIMS)
+    search_source.add_argument("--owner", dest="trim", action="store_const", const=OWNER,
+                               help="Search only the owner's manual")
+    search_source.add_argument("--bulletins", dest="trim", action="store_const", const=BULLETINS,
+                               help="Search only the bulletin catalog")
     search_parser.add_argument("--limit", type=int, default=5)
     args = parser.parse_args()
     try:
         if args.command == "build":
             if any(trim not in TRIMS for trim, _ in args.toc + args.archive):
                 raise ValueError("Use XL or XLT as the trim of each input file")
-            output = build(args.db, args.toc, args.archive)
+            output = build(args.db, args.toc, args.archive, args.owner, args.bulletins)
         else:
             output = search(args.db, args.query, args.trim, args.limit)
     except (ValueError, OSError, sqlite3.Error, BadZipFile, KeyError) as error:

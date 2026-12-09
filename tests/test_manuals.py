@@ -1,3 +1,4 @@
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import subprocess
@@ -96,3 +97,47 @@ class ManualIndexTests(unittest.TestCase):
         self.assertTrue(result["sources"]["XL"].endswith(unusual_section))
         self.assertIn("XL", result["full_text"])
         self.assertEqual(json.loads(self.run_cli("search", "labor hours").stdout), [])
+
+    def test_bulletin_search_finds_ford_number_and_symptoms_with_nhtsa_link(self):
+        catalog = self.root / "bulletins.csv"
+        report_url = "https://static.nhtsa.gov/odi/tsbs/2016/MC-10204997-9999.pdf"
+        catalog.write_text(
+            "nhtsa_id,document_id,issuer,date,models,component,summary,note,pdf\n"
+            f"10204997,16-0032,Ford,2016-03-01,E-350,Power train,"
+            f"4R75E gear slippage and whining,P0733,{report_url}\n",
+            encoding="utf-8",
+        )
+        counts = json.loads(self.run_cli("build", "--toc", "XLT", self.toc,
+                                         "--bulletins", catalog).stdout)
+        self.assertEqual(counts["bulletins"], 1)
+        for query in ("16-0032", "4R75E slippage", "P0733", "10204997"):
+            result, = json.loads(self.run_cli("search", query, "--bulletins").stdout)
+            self.assertEqual(result["nhtsa_id"], "10204997")
+            self.assertEqual(result["sources"]["bulletins"], report_url)
+        self.assertEqual(json.loads(self.run_cli("search", "P0733", "--trim", "XLT").stdout), [])
+        self.assertEqual(json.loads(self.run_cli("search", "brake pads", "--bulletins").stdout), [])
+
+    @unittest.skipUnless(find_spec("pypdfium2") and find_spec("reportlab"), "PDF test dependencies unavailable")
+    def test_owner_pdf_search_keeps_workshop_index_and_links_to_physical_page(self):
+        from reportlab.pdfgen.canvas import Canvas
+
+        filename = self.root / "owner.pdf"
+        pdf = Canvas(str(filename))
+        pdf.drawString(72, 720, "2014 E-SERIES Owner's Manual")
+        pdf.showPage()
+        pdf.bookmarkPage("specifications")
+        pdf.addOutlineEntry("Capacities and Specifications", "specifications")
+        pdf.drawString(72, 720, "Engine oil: 5.7 L with filter.")
+        pdf.save()
+
+        counts = json.loads(self.run_cli("build", "--toc", "XLT", self.toc,
+                                         "--owner", filename).stdout)
+        self.assertEqual(counts["owner_pages"], 2)
+        self.assertEqual(counts["sections"], 2)
+        result, = json.loads(self.run_cli("search", "engine oil", "--owner").stdout)
+        self.assertEqual(result["title"], "Capacities and Specifications")
+        self.assertEqual(result["pdf_page"], 2)
+        self.assertTrue(result["sources"]["owner"].endswith("#page=2"))
+        self.assertIn("5.7 L", result["full_text"]["owner"])
+        self.assertEqual(len(json.loads(self.run_cli("search", "P0302", "--trim", "XLT").stdout)), 1)
+        self.assertEqual(json.loads(self.run_cli("search", "engine oil", "--trim", "XLT").stdout), [])
