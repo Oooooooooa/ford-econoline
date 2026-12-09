@@ -5,7 +5,7 @@
 ```sh
 python3 tools/manuals.py search 'английский термин или DTC' --trim XLT
 python3 tools/manuals.py search 'английский термин' --owner
-python3 tools/manuals.py search 'номер бюллетеня или DTC' --bulletins
+python3 tools/manuals.py --db .local/bulletins.sqlite search 'номер бюллетеня или DTC' --bulletins
 ```
 
 Без фильтра поиск идёт по всем загруженным источникам. `--trim XLT` ищет по сервисному руководству, `--owner` по руководству пользователя, `--bulletins` по списку бюллетеней. Выдача включает название, ссылку на оригинал и найденный фрагмент. Для руководства пользователя поле `pdf_page` содержит физический номер страницы PDF, включая обложку. Поиск использует все слова запроса. В командах подставь свою фразу или код. Для вопроса по-русски подбери английские названия узла или введи точный код DTC.
@@ -51,6 +51,8 @@ python3 -m venv .local/venv
 python3 tools/manuals.py --db .local/bulletins.sqlite build --bulletins
 python3 tools/manuals.py --db .local/bulletins.sqlite search 'номер бюллетеня или DTC' --bulletins
 ```
+
+Для старой установки с бюллетенями в общем индексе команда поиска работает без `--db .local/bulletins.sqlite`. После обновления репозитория пересобери отдельную базу по [порядку обновления](../UPDATES.md#пользователю).
 
 Индекс включает номера Ford и NHTSA, узлы, даты, симптомы, коды DTC из кратких описаний и примечания к комплектации. Для полного текста открой PDF из выдачи. Даты для записей из выгрузки взяты из поля `MFR Communication Date` в NHTSA. При расхождении дат сверяйся с оригиналом документа. [Схема полей NHTSA](https://static.nhtsa.gov/odi/ffdd/tsbs/TSBS.txt)
 
