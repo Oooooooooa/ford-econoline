@@ -8,12 +8,27 @@
 
 ## Подключить на другом компьютере
 
-Вставь этот запрос в локальный чат Codex:
+### Что скачать
 
-> Склонируй https://github.com/Oooooooooa/ford-econoline-e350-4x4.git на этот компьютер. Прочитай `AGENTS.md` и `VEHICLE.md`, собери индекс бюллетеней и доступных руководств по `tools/README.md`. Сообщи путь к папке и какие источники доступны для поиска.
+- [ZIP LEMON — Ford E‑350 Super Duty XLT, пассажирский фургон, 5.4L, VIN L](https://lemon-manuals.la/bundle/Ford/2014/E-350%20Super%20Duty%20XLT%2C%20Van%20Passenger%2C%205.4L%20Eng%20VIN%20L/). Скачай архив в `Downloads` и оставь его в ZIP. Если появится CAPTCHA, пройди её в браузере.
+- [Руководство пользователя Ford E‑Series 2014, PDF](https://www.fordservicecontent.com/Ford_Content/Catalog/owner_information/2014-ESeries-Owner-Manual-version-2_EN-US_10_2013.pdf). Команда скачивает PDF сама. Для ручной установки сохрани его в `.local/2014-ESeries-Owner-Manual.pdf` внутри проекта.
 
-Создай в приложении Codex локальный проект **Ford Econoline E‑350 4×4** и выбери папку клона основной. Список бюллетеней уже есть в репозитории. Для полнотекстового поиска по руководствам нужны PDF Ford и ZIP LEMON из [инструкции](tools/README.md). [Как создать локальный проект в Codex](https://learn.chatgpt.com/training/codex-lab/index.html?step=project)
+### Установка одной командой
+
+Нужны Git и Python 3.9 или новее. Запусти в терминале macOS или Linux из папки, где будет лежать проект. В PowerShell 7 можно заменить `python3` на `py -3`.
+
+```sh
+git clone https://github.com/Oooooooooa/ford-econoline-e350-4x4.git && python3 ford-econoline-e350-4x4/tools/project.py install
+```
+
+Команда соберёт поиск по руководствам и бюллетеням. Если ZIP сохранён под другим именем или в другой папке, повтори только вторую часть команды, добавив `--archive "путь к ZIP"`. Затем выбери папку `ford-econoline-e350-4x4` как локальный проект в Codex. [Как открыть локальный проект в Codex](https://learn.chatgpt.com/training/codex-lab/index.html?step=project)
 
 ## Обновить существующий проект
 
-Устанавливай обновления из GitHub в той же папке проекта Codex. Для личной истории обслуживания, настроек работы и вложений используй `.local/owner/`. Порядок публикации, установки, резервного копирования и короткий запрос для Codex собраны в [инструкции по обновлению](UPDATES.md).
+Запусти в существующей папке проекта.
+
+```sh
+python3 tools/project.py update
+```
+
+Команда сохранит копию проекта и обновит бюллетени отдельно от руководств. Для локальных изменений и старых копий, в которых ещё нет `tools/project.py`, см. [порядок обновления](UPDATES.md).
