@@ -62,8 +62,9 @@ Quadvan нашёл сборку по VIN и подтвердил, что авт�
 
 ## Подбор запчастей
 
-- [FordPartsGiant — прямая ссылка с VIN `1FBNE3BL2EDA11005`](<https://www.fordpartsgiant.com/page_product/category?vin=1FBNE3BL2EDA11005&make=Ford&model=E-350%2FE-350%20Super%20Duty&year=2014&submodel=&extra1=&extra2=&filter=()>). Ссылка составлена по шаблону каталога F‑150. Загрузку результатов VIN-фильтра пока не удалось подтвердить.
+- Основной источник — [FordPartsGiant по VIN `1FBNE3BL2EDA11005`](<https://www.fordpartsgiant.com/page_product/category?vin=1FBNE3BL2EDA11005&make=Ford&model=E-350%2FE-350%20Super%20Duty&year=2014&submodel=&extra1=&extra2=&filter=()>). Ссылка составлена по шаблону каталога F‑150. Загрузку результатов VIN-фильтра пока не удалось подтвердить.
 - [FordPartsGiant — каталог 2014 Ford E‑350/E‑350 Super Duty](https://www.fordpartsgiant.com/2014-ford-e_350_e_350_super_duty-parts.html). В карточке детали выбери **Select Vehicle to Check Fit** и введи VIN. [Инструкция FordPartsGiant](https://www.fordpartsgiant.com/service/ford-help_center-parts_questions-how_to_find_parts_and_verify_fitment.html)
+- Запасной источник — [RockAuto, 2014 Ford E‑350 5.4L V8](https://www.rockauto.com/en/catalog/ford,2014,e-350,5.4l%2Bv8,3305834). Используй ветку модели для штатных деталей, а раздел **Part Number Search** — для поиска по известному артикулу и его кросс-номерам. Сверяй применимость по примечаниям к детали и маркировке установленного узла.
 
 Для двигателя и штатных деталей заднего моста начни с FordPartsGiant и заводского VIN. Для переднего моста, тормозов, ступиц и рулевого управления начни с F‑350 2014 года и маркировки установленного узла. Для деталей блокировки заднего дифференциала нужен каталог ARB `RD169`. Для раздатки сверяй табличку `NV271`, тип переключения и исполнение входа и выходов.
 
